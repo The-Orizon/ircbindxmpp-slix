@@ -5,8 +5,8 @@ A python program that forwards messages between IRC and XMPP
 Better with XMPP groups powered by xmpptalk (https://github.com/m13253/xmpptalk)
 
 Requirement:
-  python (>=3.0)
-  python-sleekxmpp (https://github.com/fritzy/SleekXMPP)
+  python (>=3.10)
+  slixmpp (https://codeberg.org/poezio/slixmpp)
   libirc (https://github.com/m13253/libirc)
 
 Bug: This program mistriously terminates sometime. Make sure you restart it in

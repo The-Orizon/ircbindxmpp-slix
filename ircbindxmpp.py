@@ -2,10 +2,13 @@
 
 import os
 import re
-import sleekxmpp
+import asyncio
+import threading
+import slixmpp
 import socket
 import sys
 import time
+import logging
 
 import config
 import libirc
@@ -16,14 +19,14 @@ def FilterBadChars(s):
     return re.sub('[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]', '\ufffd', s)
 
 
-class XMPPBot(sleekxmpp.ClientXMPP):
+class XMPPBot(slixmpp.ClientXMPP):
 
     def __init__(self, jid, password):
-        sleekxmpp.ClientXMPP.__init__(self, jid, password)
-        self.add_event_handler("session_start", self.start)
+        slixmpp.ClientXMPP.__init__(self, jid, password)
+        self.add_event_handler("session_start", self.session_start)
         self.add_event_handler("message", self.message)
 
-    def start(self, event):
+    def session_start(self, event):
         self.send_presence()
         self.get_roster()
 
@@ -36,7 +39,7 @@ class XMPPBot(sleekxmpp.ClientXMPP):
                 if i[0] == from_jid:
                     for l in msg['body'].splitlines():
                         sys.stderr.write('< %s\n' % l)
-                        irc.say(i[1], '(GTalk) %s' % l)
+                        irc.say(i[1], '(XMPP) %s' % l)
         except UnicodeEncodeError:
             pass
         except socket.error:
@@ -54,6 +57,10 @@ class XMPPBot(sleekxmpp.ClientXMPP):
             sys.stderr.write('Exception: %s\n' % e)
 
 if __name__ == '__main__':
+    if config.XMPP['debug']:
+        logging.basicConfig(level=logging.DEBUG,
+                                format='%(levelname)-8s %(message)s')
+
     try:
         irc = libirc.IRCConnection()
         irc.connect((config.IRC['server'], config.IRC['port']), use_ssl=config.IRC['ssl'])
@@ -63,16 +70,24 @@ if __name__ == '__main__':
             irc.say('NickServ', 'identify %s' % config.IRC['password'])
         for i in config.IRC['forward']:
             irc.join(i[0])
+
         xmpp = XMPPBot(config.XMPP['JID'], config.XMPP['password'])
         xmpp.register_plugin('xep_0030')  # Service Discovery
         xmpp.register_plugin('xep_0004')  # Data Forms
         xmpp.register_plugin('xep_0060')  # PubSub
         xmpp.register_plugin('xep_0199')  # XMPP Ping
-        if xmpp.connect((config.XMPP['server'], config.XMPP['port'])):
-            xmpp.process(block=False)
-        else:
-            irc.quit('Cannot connect to XMPP.')
-            exit()
+
+        def xmpp_eventloop():
+            loop = asyncio.new_event_loop()
+            xmpp.loop = loop
+            xmpp.connect((config.XMPP['server'], config.XMPP['port']))
+            while True:
+                timeout = 0.1
+                future = [loop.create_task(asyncio.sleep(timeout))]
+                loop.run_until_complete(asyncio.wait(future))
+
+        threading.Thread(group=None, target=xmpp_eventloop).start()
+
         while irc.sock:
             line = irc.parse(block=True)
             if not line:
@@ -91,6 +106,7 @@ if __name__ == '__main__':
         else:
             raise socket.error
     except KeyboardInterrupt:
+        sys.stderr.write('Quit now.\n')
         xmpp.disconnect(wait=True)
         irc.quit()
     except UnicodeEncodeError:
@@ -103,7 +119,7 @@ if __name__ == '__main__':
         except:
             pass
         time.sleep(10)
-        sys.stderr.write("Restarting...\n")
+        sys.stderr.write("Restarting, socket.error!\n")
         try:
             os.execlp("python3", "python3", __file__)
         except:
