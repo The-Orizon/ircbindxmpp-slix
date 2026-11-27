@@ -23,11 +23,15 @@ class XMPPBot(slixmpp.ClientXMPP):
     def __init__(self, jid, password):
         slixmpp.ClientXMPP.__init__(self, jid, password)
         self.add_event_handler("session_start", self.session_start)
+        self.add_event_handler("disconnected", self.disconnected_handler)
         self.add_event_handler("message", self.message)
 
     def session_start(self, event):
         self.send_presence()
         self.get_roster()
+
+    def disconnected_handler(self, event):
+        self.connect()
 
     def message(self, msg):
         try:
