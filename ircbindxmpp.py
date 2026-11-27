@@ -3,7 +3,6 @@
 import os
 import re
 import asyncio
-import threading
 import slixmpp
 import socket
 import sys
@@ -77,19 +76,22 @@ if __name__ == '__main__':
         xmpp.register_plugin('xep_0060')  # PubSub
         xmpp.register_plugin('xep_0199')  # XMPP Ping
 
-        def xmpp_eventloop():
-            loop = asyncio.new_event_loop()
-            xmpp.loop = loop
-            xmpp.connect((config.XMPP['server'], config.XMPP['port']))
-            while True:
-                timeout = 0.1
-                future = [loop.create_task(asyncio.sleep(timeout))]
-                loop.run_until_complete(asyncio.wait(future))
+        xmpp.connect((config.XMPP['server'], config.XMPP['port']))
 
-        threading.Thread(group=None, target=xmpp_eventloop).start()
+        # Hack: create a XMPP event loop, but in a stopped state.
+        xmpp_loop = asyncio.get_event_loop()
 
         while irc.sock:
-            line = irc.parse(block=True)
+            time.sleep(0.1)
+
+            # Hack: set the XMPP event loop in a stopped state,
+            # so run_forever() is non-blocking.
+            xmpp_loop.call_soon(xmpp_loop.stop)
+
+            # Run the IRC and XMPP event loops once.
+            xmpp_loop.run_forever()
+            line = irc.parse(block=False)
+
             if not line:
                 continue
             if line['cmd'] == 'PRIVMSG':
